@@ -77,6 +77,15 @@ targeted tests, the commit hook ran lint and types, and CI runs them again — a
 sentence. Don't transcribe those results into the body; `## Verification` is for what CI cannot
 prove (`pr-description` § Overrides).
 
+**Settle a base that was an unmerged dependency** (an idea whose `> Base:` is another of my PRs'
+branches, `workflow` § 1) before the PR opens. Check whether that PR has merged:
+`gh pr view <base-branch> --json state,mergedAt`.
+- **Merged** → run update-branch for the parent-merged case (`git-merge.md`): merge the base
+  branch (skip it if deleted), then `origin/main`, keeping this branch's changes on top of the
+  squash-duplication conflicts; push, and open the PR against `main`.
+- **Still open** → open it against the base branch, stacked, and link the stack below. babysit's
+  update-branch takes `main` once the base merges (`git-merge.md`).
+
 **Link a stack.** Once a PR whose base is another PR's branch is open (a stacked slice or split
 PR, the migration split included), register the chain as a native GitHub stack:
 `gh stack link <bottom-PR-url> … <top-PR-url>`, bottom (the PR on `main`) to top. It creates or

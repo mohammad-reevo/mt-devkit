@@ -53,7 +53,8 @@ in it (and the worktree gate is satisfied):
 - (Scope-less quick plan: pick the name first, then this same worktree step.)
 - (Split PR: the name is `<slug>-<n>-<short>`. Stacked on another split PR — its `> Base:` is
   that PR's pushed branch — bring the new branch onto it before any edit:
-  `git -C <worktree>/<repo> merge origin/<base>`.)
+  `git -C <worktree>/<repo> merge origin/<base>`. The same holds for an idea based on an unmerged
+  dependency's branch (`workflow` § 1).)
 - **Project drive** — skip this step: `workflow` has already created the slice's worktree without
   entering it and dispatches the planner with its path (`workflow` § Project drive).
 

@@ -99,6 +99,11 @@ A split scope (its Chosen direction lists several PRs) is detected per PR: each
 a listed PR with no plan file is **scoped — ready to plan**. Drive only the PRs I name, one loop
 each; never decide build order.
 
+**An unmerged dependency doesn't block the drive.** When the idea builds on an earlier PR of mine
+that is still in review or in the merge queue, don't wait for it to merge — base this one on its
+branch. Plan records `> Base: <that PR's branch>` and brings the new branch onto it, and the drive
+runs as usual; verify settles the base when it opens the PR (`verify` § 2).
+
 State where we are and the phase you're entering. Invoking me mid-funnel is my go-ahead to run
 that phase.
 
