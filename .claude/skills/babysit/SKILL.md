@@ -80,13 +80,17 @@ Not conflicted → `ScheduleWakeup(120s)` and return (skip in `--watch-only`).
 
     | Decision | Clears when |
     |---|---|
-    | `No approval (receipt): visual_verification` | screenshots of the pinned head are in the body (`pr-screenshots`; mine to attach if verify couldn't) |
+    | `No approval (receipt): visual_verification` | screenshots of the pinned head are in the body (`pr-screenshots`; mine to attach if verify couldn't). When it says the media **predates the head** (typically after update-branch), re-capture the surface it names at the new head with `pr-screenshots`, swap only that image in the live body, then post the re-review comment |
     | `No approval (receipt): policy_other` | the named policy point is satisfied; new evidence alone won't flip it |
     | `Block: N open blockers` | its blocker threads are fixed — they reach `address-comments` as threads |
 
     It re-reviews on commits, not on body edits
-    (`knowledge-base/concepts/github/builder-agent-review-triggers.md`). So after a body-only fix,
-    draft a `@reevo-builder-agent` re-review comment for me rather than waiting.
+    (`knowledge-base/concepts/github/builder-agent-review-triggers.md`). So whenever the body
+    gains evidence after its latest review without a commit — verify's results, screenshots, a
+    rewritten Verification section — post a top-level `gh pr comment` asking `@reevo-builder-agent`
+    to re-review, naming what changed in one line ("Verification now has an in-app pass with the
+    picker screenshot at `<sha>`"). Post it once per evidence change — track the head SHA and what
+    was added — never as a repeat ping on the same evidence.
   - **The description verdict** above. `failure` is an unmet gate.
 - **Mergeability — why a run may not exist at all.** `gh pr view <n> --json
   mergeable,mergeStateStatus`. `CONFLICTING` → the PR is dirty, and **a conflicted PR gets no CI
@@ -210,7 +214,7 @@ past (~40 min+), and even then as an observation, not a failure.
     clears it (table above), and each failed description section. Name who fixes each —
     `## Verification` and screenshots are mine (real results replace the pending list),
     `## Verification Metrics` is the harness's (offer to rewrite that section per
-    `pr-description` § Overrides), plus any re-review comment drafted for me;
+    `pr-description` § Overrides), plus any re-review comment posted;
   - lists any other non-required check that failed or is still running, one line each, marked
     non-blocking. These never hold the announcement back;
   - lists each base-inherited red, one line each with the commit behind it, marked
@@ -272,9 +276,9 @@ past (~40 min+), and even then as an observation, not a failure.
   could just fix, but the body usually fails because it is waiting on verification media I attach
   by hand — and rewriting it risks destroying what I already attached (`github.md`). Report it
   and leave the body alone.
-- **Review gates are read, never worked around.** Never post the `@reevo-builder-agent`
-  re-review comment yourself (draft it), and never announce "Ready for your review" over an unmet
-  gate.
+- **Review gates are read, never worked around.** Post the `@reevo-builder-agent` re-review
+  comment yourself (a request to the bot, not review feedback — so top-level, not inline), and
+  never announce "Ready for your review" over an unmet gate.
 - **Poll inline, in main orchestration — never delegate the watch.** babysit is a main-loop
   task: one inline `gh` check + `ScheduleWakeup`, nothing more. Never dispatch a subagent to
   poll CI/threads, and never arm a persistent `Monitor` to watch — a delegated watcher lingers
