@@ -100,6 +100,12 @@ Not conflicted → `ScheduleWakeup(120s)` and return (skip in `--watch-only`).
   (`gh pr view <n> --json baseRefName`) — on a PR **stacked** on another feature branch,
   update-branch merges **that parent**, never `main` (`git-merge.md`), and the merge-base to
   measure is against the parent.
+- **Parent merged.** On a PR stacked on another feature branch, check every poll whether the
+  parent's PR has merged (`gh pr view <baseRefName> --json state,mergedAt`). Once it has → run
+  update-branch for the parent-merged case (`git-merge.md`: the parent, skipped if deleted, then
+  `origin/main`), push, retarget to `main` if GitHub hasn't (`gh pr edit <n> --base main`), and
+  say so in the report. This is what carries a PR built on an unmerged dependency
+  (`workflow` § 1) onto `main`.
 - **PR threads — ALL of them, incl. outdated.** Query every thread and read `isResolved`
   directly (an `isOutdated` thread is still OPEN — never trust a filtered "unresolved" list,
   per `github.md`):
