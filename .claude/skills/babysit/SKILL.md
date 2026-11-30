@@ -122,6 +122,19 @@ only when a conflict needs a judgment between two intents (both sides changed th
 `git merge --abort`, list the files, and keep watching on the 600s row. Babysit never merges the
 PR itself.
 
+**A stacked layer dropped from the merge queue — re-merge it, never ask.** Queued with its parent,
+a layer can land with it in one pass. When the parent lands alone, GitHub retargets the layer to
+`main` and re-checks it as a plain merge. The layer still carries the parent's original commits,
+so wherever it edits lines the parent introduced, that conflicts. The queue drops the layer
+(`RemovedFromMergeQueueEvent` reason `merge_conflict`, the second the parent merges) and every
+layer above it (`stack_invalidated`). In the layer's worktree, `git fetch origin`, then
+`python3 .claude/skills/babysit/stack_squash.py remerge <parent's final head>` (from the
+mt-devkit checkout; the head is `gh pr view <parent> --json headRefOid`). It merges
+`origin/main` and resolves each conflict three-way against that head, which is exact, not a
+judgment between two intents. Push. Anything it leaves follows the hand-back rule above. Layers
+above it update-branch per `git-merge.md`. Report which layers dropped and that they're pushed,
+ready to re-queue.
+
 **Don't wait on the re-run after a base merge.** On a PR whose base is not `main`, when the PR was
 green and update-branch's merge is its only new commit: run the tests covering the conflicted
 files locally (`local-test-scope.md`), push, and announce ready on the prior green run, noting the
@@ -217,6 +230,9 @@ past (~40 min+), and even then as an observation, not a failure.
     `pr-description` § Overrides), plus any re-review comment posted;
   - lists any other non-required check that failed or is still running, one line each, marked
     non-blocking. These never hold the announcement back;
+  - for a stack, names each layer `stack_squash.py predict origin/main <bottom-head> …
+    <top-head>` marks `AT RISK`: queued together it can land in one pass, but if its parent
+    lands without it the queue drops it (re-merged per *A stacked layer dropped*);
   - lists each base-inherited red, one line each with the commit behind it, marked
     non-blocking — and, after a base merge on a green PR, the CI re-run still going;
   - is also sent as a `PushNotification` (load it via `ToolSearch` if deferred) — "PR ready for

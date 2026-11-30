@@ -260,7 +260,8 @@ on the queue: a queued PR has nothing left for its session to do.
 
 **Kicked out of the queue after wrap-up** → spawn a fresh session under the same letter with its
 brief and handoff, in a new scratch dir (§ 4); it recreates its worktree from the PR's branch
-(`switch -C mohammad/<slug> origin/mohammad/<slug>`), fixes it, and re-queues.
+(`switch -C mohammad/<slug> origin/mohammad/<slug>`), fixes it, and re-queues. A stacked
+layer dropped as its parent landed is fixed by babysit's *A stacked layer dropped* step.
 
 The orchestrator **never** writes slice code, reads slice diffs, or runs a slice's checks — that
 context belongs in the sub-session. It reads only the messages, the brief, the index, and the
