@@ -205,6 +205,14 @@ Not overrides: these change nothing about what I write, only about how I read a 
 output. Same durability rule applies — describe the behaviour to expect, so the entry stays
 readable even after upstream fixes it.
 
+### salestech-be's long form is easy to miss
+
+`templates/by-type.md` "Bug Fix, long form" (Before/After table, `## Known gaps`) applies when the
+change alters the outcome of two or more input cases, makes a design choice, or leaves known gaps.
+It defers to a "Short form or long form" section of the repo's `SKILL.md` that doesn't exist, so
+nothing in the skill flow prompts the choice. Make it yourself on the first body: CI's validator
+fails a short-form body the long form applied to (#46832).
+
 ### The validator's error message lies about casing
 
 On any failure the validator lists the required headers rendered through Python's

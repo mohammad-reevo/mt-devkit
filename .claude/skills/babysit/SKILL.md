@@ -1,6 +1,6 @@
 ---
 name: babysit
-description: Watch CI checks + PR review threads for the current worktree's PR(s) — or, given a project name, every slice PR in that project's index — in a poll loop, paced to a ~25-minute CI run (~10-minute polls, so review comments are still picked up promptly), and exits by announcing "ready for your review" with the PR link once required checks are green and every thread is resolved — or "not approvable yet" when a review gate CI doesn't show (the builder agent's no-approval decision, a failed PR-description validation) is still unmet. Auto-starts as the funnel tail right after verify opens the PR; standalone it runs on my explicit invoke. Reports failing checks (trimmed logs) and runs update-branch on a conflicted or stale branch; reruns a genuinely-flaky failure once, and goes loud + stops once the same check has failed across two pushes. Unresolved review threads are handed straight to address-comments, which carries its own gate. Use --watch-only for a single-shot check. Triggers on "/babysit", "babysit the PR", "watch CI".
+description: Watch CI checks + PR review threads for the current worktree's PR(s) — or, given a project name, every slice PR in that project's index — in a poll loop, paced to a ~25-minute CI run (~10-minute polls, so review comments are still picked up promptly), and exits by announcing "ready for your review" with the PR link once required checks are green and every thread is resolved — or "not approvable yet" when a review gate CI doesn't show (the builder agent's no-approval decision, a failed PR-description validation, which it rewrites itself unless the section waits on my screenshots) is still unmet. Auto-starts as the funnel tail right after verify opens the PR; standalone it runs on my explicit invoke. Reports failing checks (trimmed logs) and runs update-branch on a conflicted or stale branch; reruns a genuinely-flaky failure once, and goes loud + stops once the same check has failed across two pushes. Unresolved review threads are handed straight to address-comments, which carries its own gate. Use --watch-only for a single-shot check. Triggers on "/babysit", "babysit the PR", "watch CI".
 argument-hint: [<project>] [--watch-only]
 allowed-tools:
   - Bash
@@ -91,7 +91,8 @@ Not conflicted → `ScheduleWakeup(120s)` and return (skip in `--watch-only`).
     to re-review, naming what changed in one line ("Verification now has an in-app pass with the
     picker screenshot at `<sha>`"). Post it once per evidence change — track the head SHA and what
     was added — never as a repeat ping on the same evidence.
-  - **The description verdict** above. `failure` is an unmet gate.
+  - **The description verdict** above. `failure` is an unmet gate — rewrite what it names
+    (*A failed description*), don't ask.
 - **Mergeability — why a run may not exist at all.** `gh pr view <n> --json
   mergeable,mergeStateStatus`. `CONFLICTING` → the PR is dirty, and **a conflicted PR gets no CI
   runs scheduled at all** — so an absent run means dirty far more often than it means too early.
@@ -140,6 +141,22 @@ mt-devkit checkout; the head is `gh pr view <parent> --json headRefOid`). It mer
 judgment between two intents. Push. Anything it leaves follows the hand-back rule above. Layers
 above it update-branch per `git-merge.md`. Report which layers dropped and that they're pushed,
 ready to re-queue.
+
+**A failed description — rewrite it, never ask.** On a `failure` verdict, sort each `**❌` line:
+- **Waiting on me** — missing visual media (the Visual Verification placeholder, screenshots) or
+  in-app results still pending in `## Verification`. Report it; `pr-screenshots` covers the media
+  when verify's in-app strategy applies.
+- **Everything else is prose the harness wrote** — a Summary shape, a missing Before/After table
+  or `## Known gaps`, a `## Verification Metrics` line. Rewrite it now:
+  1. Read the live body (`gh pr view <n> --json body -q .body`), never a local draft.
+  2. Edit only the failing sections, per the repo's convention (`pr-description` routes it).
+     Every other line — every attachment line above all — stays byte-for-byte (`github.md`).
+  3. Preflight (`python3 <repo>/scripts/hooks/validate_pr_description.py --body-file <file>`),
+     then `gh pr edit <n> --body-file <file>`. The edit re-runs `validate-description`; read its
+     verdict next poll.
+
+A body edit that adds no evidence needs no builder-agent re-review comment (*Review gates*). The
+same section failing again after a rewrite goes loud, like two failed pushes.
 
 **Don't wait on the re-run after a base merge.** On a PR whose base is not `main`, when the PR was
 green and update-branch's merge is its only new commit: run the tests covering the conflicted
@@ -230,10 +247,10 @@ past (~40 min+), and even then as an observation, not a failure.
     per `github.md`) — or, when any review gate (above) is unmet, with **"Not approvable yet"**
     instead. A green PR the reviewer won't approve is not ready, and saying so is the point;
   - under the links, one line per unmet gate: the builder agent's receipt reason and what
-    clears it (table above), and each failed description section. Name who fixes each —
-    `## Verification` and screenshots are mine (real results replace the pending list),
-    `## Verification Metrics` is the harness's (offer to rewrite that section per
-    `pr-description` § Overrides), plus any re-review comment posted;
+    clears it (table above), and each failed description section. A section waiting on me —
+    screenshots, pending in-app results — is named as mine; every other one is already
+    rewritten (*A failed description*), so name what was rewritten and that its verdict is
+    re-running. Plus any re-review comment posted;
   - lists any other non-required check that failed or is still running, one line each, marked
     non-blocking. These never hold the announcement back;
   - for a stack, names each layer `stack_squash.py predict origin/main <bottom-head> …
@@ -293,11 +310,10 @@ past (~40 min+), and even then as an observation, not a failure.
 - **Report, don't fix — that rule is about CI.** Surface a failing check and let me decide the
   fix; never dispatch a fix agent, never close out. Review threads are the single exception:
   they go to `address-comments`, which gates them itself. Update-branch is the other: babysit
-  runs it itself (see *Update-branch*).
-- **A `validate-description` failure is still report-only.** It looks like the one CI failure you
-  could just fix, but the body usually fails because it is waiting on verification media I attach
-  by hand — and rewriting it risks destroying what I already attached (`github.md`). Report it
-  and leave the body alone.
+  runs it itself (see *Update-branch*). So is a failed description, below.
+- **A `validate-description` failure is fixed, not reported** — the one CI failure babysit owns.
+  Only a section waiting on my media or results stays report-only. The rewrite is a surgical edit
+  of the live body, so what I attached survives (`github.md`).
 - **Review gates are read, never worked around.** Post the `@reevo-builder-agent` re-review
   comment yourself (a request to the bot, not review feedback — so top-level, not inline), and
   never announce "Ready for your review" over an unmet gate.
