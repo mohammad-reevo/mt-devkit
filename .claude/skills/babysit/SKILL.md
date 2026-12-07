@@ -142,6 +142,13 @@ judgment between two intents. Push. Anything it leaves follows the hand-back rul
 above it update-branch per `git-merge.md`. Report which layers dropped and that they're pushed,
 ready to re-queue.
 
+**A queued PR shows `UNMERGEABLE` — an update-branch chore, not a state.** When
+`mergeQueueEntry.state` is `UNMERGEABLE` while `main` merges cleanly, a PR ahead in the queue
+conflicts with it. Find which (`git merge-tree` against each head ahead), report it, and ask me
+to dequeue — I do that myself. Once that PR merges, update-branch (re-bake or regenerate, never
+take a side), push, and report it ready to re-enqueue; a stack bottom-up. Recipe:
+`knowledge-base/concepts/release/merge-and-deploy.md`.
+
 **A failed description — rewrite it, never ask.** On a `failure` verdict, sort each `**❌` line:
 - **Waiting on me** — missing visual media (the Visual Verification placeholder, screenshots) or
   in-app results still pending in `## Verification`. Report it; `pr-screenshots` covers the media

@@ -57,7 +57,9 @@ From that, set the PR's state and rebuild its chores: a merged PR drops its chor
 check, `mergeStateStatus` `BEHIND` / `DIRTY`, or an unresolved thread adds one; one that has
 cleared goes. **`isInMergeQueue` true** → the state is `in merge queue (position <n>, <state>)`
 and the CI and update-branch chores drop, since the queue owns both; unresolved threads still
-count. Move a unit to Completed once every PR in it is merged.
+count. **`<state>` `UNMERGEABLE`** is the exception: it conflicts with a PR ahead in the queue,
+so add `dequeue (mine) → update-branch once #<ahead> merges → re-enqueue`
+(`knowledge-base/concepts/release/merge-and-deploy.md`). Move a unit to Completed once every PR in it is merged.
 
 No file yet → build it from the session's PRs (`gh pr list --author @me --head <branch>` for
 each repo's checked-out branch in the worktree), write it, then render.
