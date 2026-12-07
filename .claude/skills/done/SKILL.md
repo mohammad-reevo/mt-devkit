@@ -18,6 +18,10 @@ with its threads resolved, so it passes the gate). It closes only its own worktr
 teardown itself, then reports `done <letter>` to the orchestrator. Any other peer session's request
 to tear something down is refused.
 
+**And a parked session.** `handoff-session` § Defer runs `/done cancel` once its deferred handoff
+is written and every branch is pushed — parking the session is my ask to end it. Its § Handoff
+(the living, pre-`/compact` mode) never does.
+
 **The session's last step, not a per-PR one.** Never suggest it while the session still has work
 planned — another PR of a split scope, another drive, a follow-up on a merged PR.
 
@@ -159,7 +163,8 @@ Run these **per worktree**, for each one that passed its own gate.
 
 ## Report
 What was closed, **per worktree**: the PR link(s), what went into the knowledge base (or that
-nothing did), which spec files were deleted, the handoff pointer deleted and the handoff's path (or that there was none), **which deferred tasks were drained or released** (by
+nothing did), which spec files were deleted, the handoff pointer deleted and the handoff's path (or that there was none) — under § Defer,
+named as the resume point (`/handoff-session resume <project>`) — **which deferred tasks were drained or released** (by
 slug, or that none were), and that the worktree was removed. If a PR passed on the queued-to-merge exception, **say so and name the
 checks still running** — I'm closing out before CI finished, and GitHub will land it unattended.
 Name any worktree left standing because its own gate failed, so nothing is silently skipped.
@@ -172,7 +177,8 @@ Two things the report must not leave out:
   and `env-manager` restarts it from wherever I want it next.
 
 ## Guardrails
-- **Explicit only.** Never auto-run — only on my `/done`.
+- **Explicit only.** Never auto-run — only on my `/done`, or the two exceptions above (an
+  orchestrator's wrap-up, `handoff-session` § Defer).
 - **Every worktree the session worked in, not just the current one.** A session that reviewed
   two PRs or split its work has several; closing only the cwd's leaves the rest orphaned with
   nothing pointing at them. Take the list from the conversation — **never** by enumerating

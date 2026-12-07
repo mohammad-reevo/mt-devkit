@@ -1,6 +1,6 @@
 ---
 name: handoff-session
-description: Write a session's working state into the knowledge base as one rich, disposable handoff — `knowledge-base/projects/<project>/handoff.md` — so nothing is lost if the session, its worktree, or `~/.claude/tmp` goes away. It retains a LOT — the question, every id / link / query / verified fact with its source, decisions with their reasons, mid-session corrections, file:line touchpoints, the rules I set (verbatim), the environment and its restart recipe, loose ends, what's blocked on me, and the ordered next steps — and folds in the session's scratch files. By default it's a living handoff for a session that carries on, refreshed in place, so the session survives `/compact` — a SessionStart hook points the compacted session back at it. `defer` mode instead parks it so a fresh session can pick it up later cold; `list` shows handoffs, `resume <fuzzy>` reads one back in and picks up at its next step. Not a tooling chore (that's `claude-task`). Triggers on "write a handoff", "handoff this session", "save state before compacting", "checkpoint this session", "defer this session", "park this", "save this session for later", "resume the <x> session", "/handoff-session".
+description: Write a session's working state into the knowledge base as one rich, disposable handoff — `knowledge-base/projects/<project>/handoff.md` — so nothing is lost if the session, its worktree, or `~/.claude/tmp` goes away. It retains a LOT — the question, every id / link / query / verified fact with its source, decisions with their reasons, mid-session corrections, file:line touchpoints, the rules I set (verbatim), the environment and its restart recipe, loose ends, what's blocked on me, and the ordered next steps — and folds in the session's scratch files. By default it's a living handoff for a session that carries on, refreshed in place, so the session survives `/compact` — a SessionStart hook points the compacted session back at it. `defer` mode instead parks it so a fresh session can pick it up later cold, then closes the session out with `/done cancel` (branches pushed first); `list` shows handoffs, `resume <fuzzy>` reads one back in and picks up at its next step. Not a tooling chore (that's `claude-task`). Triggers on "write a handoff", "handoff this session", "save state before compacting", "checkpoint this session", "defer this session", "park this", "save this session for later", "resume the <x> session", "/handoff-session".
 ---
 
 # handoff-session — hand a session's working state on, to itself or to a new session
@@ -18,7 +18,7 @@ next to the project's curated entries rather than replacing them.
 
 - **`handoff`** (default — "write a handoff", "checkpoint this", "save state before compacting")
   → **§ Handoff**. The session carries on.
-- **`defer`** ("park this", "save this session for later") → **§ Defer**. The session ends.
+- **`defer`** ("park this", "save this session for later") → **§ Defer**. The session ends, and is closed out.
 - **`list`** → **§ List**.
 - **`resume <fuzzy>`** ("pick up the skills-in-workflows session") → **§ Resume**.
 
@@ -149,14 +149,31 @@ For a session that **keeps running** — before `/compact`, or whenever I ask.
 Refresh it — same file, same pointer — whenever the state moves enough that the last version
 would mislead. `/done` deletes the pointer at close-out; the handoff stays in the project.
 
+**Never runs `/done`.** This session keeps working; tearing down its worktree, specs or claims
+would destroy live work. Closing out is § Defer's, or my explicit `/done`.
+
 ## § Defer
 
-For a session that **ends** and gets picked up cold by a new one.
+For a session that **ends** and gets picked up cold by a new one. It closes the session out, so
+nothing it held — worktrees, local branches, specs, scratch, claimed tasks — stays behind.
 
 1. Write or refresh the handoff per **The handoff file**, with `status: deferred` and the
-   deferred date on its Status line. Delete this session's pointer if it has one.
-2. **Report** the path, the one-line resume command (`/handoff-session resume <project>`), and a
-   two-line summary of where it stopped. Don't paste the file back.
+   deferred date on its Status line. Teardown deletes `~/.claude/spec/<slug>-scope.md` /
+   `-plan.md` and `~/.claude/tmp/<slug>/`, so fold them in like scratch: the plan's unfinished
+   tasks become Next steps, its decisions go in the body. **Environment** names every worktree
+   with each repo's branch and PR — the resume rebuilds from them. Delete this session's pointer
+   if it has one.
+2. **Push every branch.** For each worktree the session worked in, each repo on a `mohammad/`
+   branch: push commits its remote lacks (`git -C <repo> log @{u}..`; no upstream →
+   `git push -u origin <branch>`). Teardown deletes local branches, so this is what keeps the
+   work. **A dirty tree stops here** — list its files and leave that worktree standing; committing
+   half-done work is my call.
+3. **Run `/done cancel`** (the `done` skill) on those worktrees. Cancel, not the gate: a parked
+   session's PRs are usually open, red or stale, and parking isn't landing. It releases the
+   session's claimed tasks rather than draining them, and leaves PRs and remote branches alone.
+4. **Report** the path, the one-line resume command (`/handoff-session resume <project>`), a
+   two-line summary of where it stopped, and what `/done` tore down (or left standing). Don't
+   paste the file back.
 
 ---
 
@@ -174,7 +191,9 @@ first Next step. None → say so.
 2. Read the whole file, and the project's `overview.md` if there is one.
 3. **Check what may have gone stale.** For each PR, ticket, or branch the handoff names as
    in flight, spend one cheap check on its current state (`gh pr view <n> --json state`). Report
-   only what changed. Don't re-verify the findings wholesale.
+   only what changed. Don't re-verify the findings wholesale. A deferred session's worktree was
+   torn down at § Defer: to build on, `worktree create` one and `git switch` each repo to the
+   branch its **Environment** names.
 4. Adopt the file's **Style** line and its **User-set rules**, then open with a short recap:
    where it stopped, and the first Next step as a question or proposal. Then continue normally —
    a session that keeps running sets `status: living` and registers its pointer (§ Handoff
