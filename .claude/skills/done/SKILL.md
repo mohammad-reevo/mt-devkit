@@ -123,7 +123,12 @@ Run these **per worktree**, for each one that passed its own gate.
    **This step is first because step 2 deletes the scope and plan files**, which is where that
    reasoning currently lives — after that it isn't recoverable. No project entry and nothing
    worth keeping is a fine answer: say so in one line. Don't manufacture an entry per PR.
-2. **Delete matching spec + scratch files** — for each branch, strip `mohammad/` → `<slug>`;
+2. **Delete matching spec + scratch files** — first, if the project has a `status: deferred`
+   handoff (`knowledge-base/projects/<project>/handoff.md`), append each spec file below to it
+   verbatim under `## Archived spec files` (through the knowledge base's write path, with
+   `MT_KB_WRITE=1`). The handoff should already carry their content (`handoff-session` § The
+   handoff file); this makes the delete lossless even when it doesn't, and a handoff has no page
+   cap. Then, for each branch, strip `mohammad/` → `<slug>`;
    delete `~/.claude/spec/<slug>-plan.md` and `<slug>-scope.md` if present, and remove the
    scratch dir `~/.claude/tmp/<slug>/` if present (see `scratch-files.md`). Plan-optional: a
    branch with no spec files just skips the spec part. Use plain `rm` for the spec files and

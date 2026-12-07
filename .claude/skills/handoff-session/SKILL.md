@@ -1,6 +1,6 @@
 ---
 name: handoff-session
-description: Write a session's working state into the knowledge base as one rich, disposable handoff — `knowledge-base/projects/<project>/handoff.md` — so nothing is lost if the session, its worktree, or `~/.claude/tmp` goes away. It retains a LOT — the question, every id / link / query / verified fact with its source, decisions with their reasons, mid-session corrections, file:line touchpoints, the rules I set (verbatim), the environment and its restart recipe, loose ends, what's blocked on me, and the ordered next steps — and folds in the session's scratch files. By default it's a living handoff for a session that carries on, refreshed in place, so the session survives `/compact` — a SessionStart hook points the compacted session back at it. `defer` mode instead parks it so a fresh session can pick it up later cold, then closes the session out with `/done cancel` (branches pushed first); `list` shows handoffs, `resume <fuzzy>` reads one back in and picks up at its next step. Not a tooling chore (that's `claude-task`). Triggers on "write a handoff", "handoff this session", "save state before compacting", "checkpoint this session", "defer this session", "park this", "save this session for later", "resume the <x> session", "/handoff-session".
+description: Write a session's working state into the knowledge base as one rich, disposable handoff — `knowledge-base/projects/<project>/handoff.md` — so nothing is lost if the session, its worktree, or `~/.claude/tmp` goes away. It retains a LOT — the question, every id / link / query / verified fact with its source, decisions with their reasons, mid-session corrections, file:line touchpoints, the rules I set (verbatim), progress, every ticket and PR (merged and closed too) with its branch, head SHA and reopen recipe, the environment and its restart recipe, loose ends, what's blocked on me, and the ordered next steps — and folds in the session's scope, plan and scratch files. Every state is dated, and resume re-checks all of it live before acting. By default it's a living handoff for a session that carries on, refreshed in place, so the session survives `/compact` — a SessionStart hook points the compacted session back at it. `defer` mode instead parks it so a fresh session can pick it up later cold, then closes the session out — branches pushed, open PRs closed (branches kept, reopen recipe recorded), `/done cancel`; `list` shows handoffs, `resume <fuzzy>` reads one back in and picks up at its next step. Not a tooling chore (that's `claude-task`). Triggers on "write a handoff", "handoff this session", "save state before compacting", "checkpoint this session", "defer this session", "park this", "save this session for later", "resume the <x> session", "/handoff-session".
 ---
 
 # handoff-session — hand a session's working state on, to itself or to a new session
@@ -71,9 +71,18 @@ Everything goes in from what the session already established. No new subagents, 
 reads just to fill the file. A fact the session never checked goes under **Caveats** as
 unverified; it doesn't get looked up now.
 
-**Fold in the session's scratch files.** Anything the session wrote under `~/.claude/tmp/<slug>/`
-(implementation notes, query outputs, drafts) goes into the handoff — its content, not a path to
-it. Nothing in the handoff may depend on tmp surviving.
+**Fold in the session's scratch and spec files — their content, never a path.** Nothing in the
+handoff may depend on a file `/done` deletes:
+- `~/.claude/tmp/<slug>/` — implementation notes, query outputs, drafts.
+- `~/.claude/spec/<slug>-scope.md` — the goal, the cause and difficulty, **every approach
+  considered, rejected ones included with why** (a resuming session otherwise re-proposes them),
+  the decisions, and the open questions with their answers.
+- `~/.claude/spec/<slug>-plan.md` — each task with its status, the research verdicts behind the
+  breakdown (what was checked and what it showed), the exact rule text the change implements,
+  plan amendments, and the `## Declined review findings` with reasons.
+
+A summary of a spec file is where the loss happens ("everything load-bearing is copied above",
+and then the rejected approaches weren't). When in doubt, copy the section.
 
 ### 2. Retain a lot
 The handoff's job is to make re-deriving unnecessary, so the bar is "would the reader have to go
@@ -110,24 +119,46 @@ updated: <date>
 # Handoff — <topic> (disposable)
 
 - **Status:** living, refreshed in place | deferred <date> — picked up cold by a new session
+- **As of <date>, origin/main `<sha>` per repo.** Every state below is a snapshot from then —
+  re-check it (§ Resume step 3) before acting on it.
 - **Mode:** <brainstorm / investigation / build — and anything the user said about it>
-- **Resume by:** reading this file (and `overview.md` if the project has one), then picking up at Next steps.
+- **Resume by:** reading this file (and `overview.md` if the project has one), re-checking live
+  state, then picking up at Next steps.
 - **Style:** <preferences the user expressed this session, e.g. "short turns">
 - Delete this once the work it hands off is finished or dropped.
 
-<the body — by topic>
+## Progress              — the goal in one line; done / in flight / not started, by plan task or unit of work
+## Tickets and PRs       — the table below
+## Scope + plan context  — folded from the spec files (step 1): approaches incl. rejected + why, decisions, research verdicts, rule text, declined findings
 
+<the body — by topic: facts established (with sources), code touchpoints, …>
+
+## Verification done     — what was proven, with its evidence (test files + counts, CI run, record ids, screenshots), and the recipe to recreate the in-app state
 ## User-set rules        — verbatim, each with when it was set; they still bind
-## Environment           — ports, ids, branches, running processes, the restart recipe (omit if nothing runs)
+## Environment           — worktree, each repo's branch + head SHA, ports, ids, running processes, the restart recipe
 ## Blocked on the user   — what waits on them, or "nothing"
 ## Next steps            — ordered; what the reader does first
 ## Caveats / unverified  — judgment calls, sampling limits, anything not checked
 ```
 
+**Tickets and PRs** — one row per ticket, PR, and thread the work touched, merged and closed
+ones included (a merged PR is what the next PR builds on; a closed one is what not to redo):
+
+```markdown
+| Item | What | State as of <date> | Branch @ head | To resume |
+|---|---|---|---|---|
+| <repo>#<n> <url> | <title / role> | open, CI green, 0 threads / merged <date> / closed for parking | `mohammad/<x>` @ `<sha>` | `gh pr reopen <n>`, then update-branch |
+| <TICKET> <url> | <what it covers> | <status> | — | — |
+```
+
 - **Rules are verbatim.** "Only touch [Testing Party] prospects in Outreach" — a paraphrase is
   how a rule gets broken after compaction.
-- **Point, don't copy, for live files.** If the session keeps a todo list (`todo-list`), name its
-  file; the project's `overview.md` / `progress.md` are named, not restated.
+- **Every state is dated.** "CI green", "approved", "flag off for org X", "no saved flow uses
+  this key" are true as of the handoff's date and nothing later. Write them that way, and name
+  the command that re-checks each when it isn't obvious.
+- **Point, don't copy, for files that outlive the session.** The project's `overview.md` /
+  `progress.md` are named, not restated. The session's todo list (`~/.claude/tmp/<slug>/todo.md`)
+  dies with `/done`, so it is folded into **Progress**, not pointed at.
 
 ---
 
@@ -158,22 +189,27 @@ For a session that **ends** and gets picked up cold by a new one. It closes the 
 nothing it held — worktrees, local branches, specs, scratch, claimed tasks — stays behind.
 
 1. Write or refresh the handoff per **The handoff file**, with `status: deferred` and the
-   deferred date on its Status line. Teardown deletes `~/.claude/spec/<slug>-scope.md` /
-   `-plan.md` and `~/.claude/tmp/<slug>/`, so fold them in like scratch: the plan's unfinished
-   tasks become Next steps, its decisions go in the body. **Environment** names every worktree
-   with each repo's branch and PR — the resume rebuilds from them. Delete this session's pointer
-   if it has one.
+   deferred date on its Status line. Teardown deletes the spec files and scratch, so step 1's
+   fold-in is mandatory here: the plan's unfinished tasks become Next steps. **Environment** names
+   every worktree with each repo's branch — the resume rebuilds from them. Delete this session's
+   pointer if it has one.
 2. **Push every branch.** For each worktree the session worked in, each repo on a `mohammad/`
    branch: push commits its remote lacks (`git -C <repo> log @{u}..`; no upstream →
    `git push -u origin <branch>`). Teardown deletes local branches, so this is what keeps the
    work. **A dirty tree stops here** — list its files and leave that worktree standing; committing
    half-done work is my call.
-3. **Run `/done cancel`** (the `done` skill) on those worktrees. Cancel, not the gate: a parked
-   session's PRs are usually open, red or stale, and parking isn't landing. It releases the
-   session's claimed tasks rather than draining them, and leaves PRs and remote branches alone.
-4. **Report** the path, the one-line resume command (`/handoff-session resume <project>`), a
-   two-line summary of where it stopped, and what `/done` tore down (or left standing). Don't
-   paste the file back.
+3. **Close the session's open PRs, keeping their branches.** For each:
+   `gh pr close <n> --comment "Parked — handoff: knowledge-base/projects/<project>/handoff.md. Reopen to resume."`
+   — never `--delete-branch`, never a merge. A parked PR left open goes stale, collects bot
+   reviews, and reads as live work in every todo list and review queue. **Leave a PR in the merge
+   queue open** — it's landing — and say so. Then set each row of **Tickets and PRs** to
+   `closed for parking`, with its branch, head SHA, and `gh pr reopen <n>`.
+4. **Run `/done cancel`** (the `done` skill) on those worktrees. Cancel, not the gate: parking
+   isn't landing. It releases the session's claimed tasks rather than draining them, and leaves
+   PRs and remote branches alone.
+5. **Report** the path, the one-line resume command (`/handoff-session resume <project>`), a
+   two-line summary of where it stopped, the PRs closed (and any left open), and what `/done`
+   tore down (or left standing). Don't paste the file back.
 
 ---
 
@@ -189,15 +225,30 @@ first Next step. None → say so.
 1. Fuzzy-match `<fuzzy>` against the handoffs (and the legacy `~/.claude/tmp/deferred/`).
    Ambiguous → run List and ask.
 2. Read the whole file, and the project's `overview.md` if there is one.
-3. **Check what may have gone stale.** For each PR, ticket, or branch the handoff names as
-   in flight, spend one cheap check on its current state (`gh pr view <n> --json state`). Report
-   only what changed. Don't re-verify the findings wholesale. A deferred session's worktree was
-   torn down at § Defer: to build on, `worktree create` one and `git switch` each repo to the
-   branch its **Environment** names.
+3. **Re-check everything live before acting — the file is a snapshot.** Days or weeks may have
+   passed; treat every state in it as a claim from its **As of** date. Spend one cheap check on
+   each, in parallel, using a subagent when the list is long:
+   - **PRs** — `gh pr view <n> --json state,mergedAt,headRefOid,mergeStateStatus` and their
+     threads. Merged since? Someone pushed (head ≠ the recorded SHA)? A `closed for parking` row
+     is expected — not news.
+   - **Branches** — still on the remote, and how far behind `main`
+     (`git rev-list --count <branch>..origin/main`).
+   - **Tickets** — status, assignee, and comments since the date.
+   - **Code at the touchpoints** — `git log --oneline <as-of sha>..origin/main -- <files>`: did
+     main move under the work? A named symbol still there (grep)?
+   - **Environment** — the org / record / flow ids and flags it relies on still exist and still
+     read as recorded (`db`, `posthog`).
+   - **Findings** stay as recorded unless a Next step depends on one; then re-verify that one.
+
+   Report a short **"Changed since <date>"** list — what moved, and what it does to the plan
+   (an approach that's now obsolete, a conflict to merge, a ticket someone else picked up). A
+   deferred session's worktree was torn down at § Defer: to build on, `worktree create` one,
+   `git switch` each repo to the branch **Environment** names, and `gh pr reopen` a PR closed for
+   parking — then update-branch.
 4. Adopt the file's **Style** line and its **User-set rules**, then open with a short recap:
-   where it stopped, and the first Next step as a question or proposal. Then continue normally —
-   a session that keeps running sets `status: living` and registers its pointer (§ Handoff
-   step 2).
+   where it stopped, what changed since, and the first Next step as a question or proposal. Then
+   continue normally — a session that keeps running sets `status: living`, refreshes the **As of**
+   line, and registers its pointer (§ Handoff step 2).
 5. The file stays. When the work is finished, or the user parks it again, **update or delete
    it** (and its index line). A stale handoff that reads as current is worse than none. A legacy
    `~/.claude/tmp/deferred/` file that gets resumed moves into the knowledge base on its first
