@@ -29,8 +29,9 @@ A worker count above **2** (`-n 12`, `-n auto`, `make pytest <files>`) is **rewr
 holds the whole app. Two escape hatches, both visible in the command itself: `--collect-only`, and a
 literal `MT_TEST_SCOPE_GATE=0` prefix. The caps match salestech-be's Assimilation Harness.
 
-It also **denies a run while another pytest is alive** on the machine (any session or subagent;
-the message names the PID) and any `run_in_background` pytest, and raises a Bash `timeout` under
+It also **queues a run while another pytest is alive** on the machine (any session or subagent):
+the call blocks in a FIFO queue until the slot frees, and only denies — naming the holders — after
+~9 minutes. It denies any `run_in_background` pytest, and raises a Bash `timeout` under
 10 minutes to 10 minutes so a run is never auto-backgrounded. Per-command caps couldn't see the
 2026-10-12 incident: four in-scope runs overlapped — one a timed-out run relaunched on top of
 itself — and reached ~60 GB on a 36 GB machine.

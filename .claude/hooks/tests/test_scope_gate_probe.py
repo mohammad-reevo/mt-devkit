@@ -14,13 +14,16 @@ Three outcomes, matching the hook's own contract:
 
 The process table is faked through MT_TEST_SCOPE_GATE_PS (empty unless a case sets
 one), so a pytest running elsewhere on the machine never changes the result. Every
-payload carries the minimum timeout unless a case overrides it.
+payload carries the minimum timeout unless a case overrides it. The table cases run
+with a zero queue wait, so a live run denies at once; the queue cases after them
+drive the wait itself against a scratch queue dir.
 """
 import json
 import os
 import subprocess
 import sys
 import tempfile
+import time
 
 HOOK = os.path.normpath(os.path.join(
     os.path.dirname(os.path.abspath(__file__)), os.pardir, "test_scope_gate_hook.py"))
@@ -125,7 +128,7 @@ def make_tree(root):
     open(os.path.join(root, "tests", "integration", "test_i.py"), "w").close()
 
 
-def run(command, cwd, extras):
+def run(command, cwd, extras, env=None):
     tool_input = {"command": command, "timeout": TIMEOUT}
     for key, value in extras.get("input", {}).items():
         if value is None:
@@ -133,19 +136,94 @@ def run(command, cwd, extras):
         else:
             tool_input[key] = value
     payload = {"tool_name": "Bash", "tool_input": tool_input, "cwd": cwd}
-    env = dict(os.environ, MT_TEST_SCOPE_GATE_PS=extras.get("ps", ""))
-    proc = subprocess.run(["/usr/bin/python3", HOOK], input=json.dumps(payload),
-                          capture_output=True, text=True, env=env)
+    env = dict(env or BASE_ENV)
+    if "MT_TEST_SCOPE_GATE_PS_FILE" not in env:
+        env["MT_TEST_SCOPE_GATE_PS"] = extras.get("ps", "")
+    proc = subprocess.Popen(["/usr/bin/python3", HOOK], stdin=subprocess.PIPE,
+                            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
+    proc.stdin.write(json.dumps(payload))
+    proc.stdin.close()
+    return proc
+
+
+def outcome(proc):
+    stdout, stderr = proc.stdout.read(), proc.stderr.read()
+    proc.wait()
     if proc.returncode != 0:
-        return "crash", proc.stderr
-    if not proc.stdout.strip():
+        return "crash", stderr
+    if not stdout.strip():
         return "none", None
-    out = json.loads(proc.stdout)["hookSpecificOutput"]
+    out = json.loads(stdout)["hookSpecificOutput"]
     if out.get("permissionDecision") == "deny":
         return "deny", out["permissionDecisionReason"]
     if "updatedInput" in out:
-        return "rewrite", out["updatedInput"]
+        return "rewrite", dict(out["updatedInput"], context=out.get("additionalContext", ""))
     return "unknown", out
+
+
+QUEUE = tempfile.mkdtemp(prefix="scope-gate-queue-")
+BASE_ENV = dict(os.environ, MT_TEST_SCOPE_GATE_QUEUE=QUEUE, MT_TEST_SCOPE_GATE_WAIT_S="0",
+                MT_TEST_SCOPE_GATE_POLL_S="0.1", MT_TEST_SCOPE_GATE_GRACE_S="0")
+BASE_ENV.pop("MT_TEST_SCOPE_GATE_PS_FILE", None)
+
+
+def queue_env(**overrides):
+    env = dict(BASE_ENV)
+    for key, value in overrides.items():
+        env["MT_TEST_SCOPE_GATE_" + key] = str(value)
+    return env
+
+
+def ticket(pid, age):
+    name = "{:020d}-{}.ticket".format(time.time_ns() - age, pid)
+    open(os.path.join(QUEUE, name), "w").close()
+    return os.path.join(QUEUE, name)
+
+
+def queue_cases(root):
+    """(label, outcome, detail must contain, detail) per queue scenario."""
+    cmd = "uv run pytest t/test_1.py"
+    results = []
+
+    # A live run finishes mid-wait: the queued run goes through and is told it waited.
+    ps_file = os.path.join(QUEUE, "ps")
+    with open(ps_file, "w") as handle:
+        handle.write(PYTEST_PROC)
+    proc = run(cmd, root, {}, queue_env(WAIT_S=20, PS_FILE=ps_file))
+    time.sleep(1.5)
+    open(ps_file, "w").close()
+    results.append(("live run ends mid-wait -> let through", "rewrite", "queued",
+                    outcome(proc)))
+
+    # The run never ends: deny after the wait, naming the holder.
+    proc = run(cmd, root, {"ps": PYTEST_PROC}, queue_env(WAIT_S=1))
+    results.append(("live run outlasts the wait -> deny", "deny", "PID 500",
+                    outcome(proc)))
+
+    # FIFO: an older live ticket (this probe) goes first.
+    older = ticket(os.getpid(), 10 ** 9)
+    proc = run(cmd, root, {}, queue_env(WAIT_S=1))
+    results.append(("older live ticket -> wait, then deny", "deny", "queued ahead",
+                    outcome(proc)))
+    os.remove(older)
+
+    # A dead waiter's ticket is reaped instead of holding the queue.
+    dead = ticket(99999999, 10 ** 9)
+    proc = run(cmd, root, {}, queue_env(WAIT_S=1))
+    results.append(("dead waiter's ticket -> reaped, let through", "none", "",
+                    outcome(proc)))
+    results.append(("dead ticket removed", "none" if not os.path.exists(dead) else "left",
+                    "", ("none", "")))
+
+    # Two callers at once: one goes through, the other waits out the grace window.
+    os.remove(os.path.join(QUEUE, "grant"))
+    env = queue_env(WAIT_S=2, GRACE_S=30)
+    first, second = run(cmd, root, {}, env), run(cmd, root, {}, env)
+    got = sorted([outcome(first)[0], outcome(second)[0]])
+    results.append(("two simultaneous callers -> exactly one let through",
+                    "deny+none", "", ("+".join(got), "")))
+    os.remove(os.path.join(QUEUE, "grant"))
+    return results
 
 
 def main():
@@ -153,7 +231,7 @@ def main():
     make_tree(root)
     failures = 0
     for command, want, want_cmd, extras in CASES:
-        got, detail = run(command, root, extras)
+        got, detail = outcome(run(command, root, extras))
         ok = got == want
         if ok and want == "rewrite":
             ok = detail.get("command") == want_cmd and (
@@ -163,7 +241,15 @@ def main():
         if not ok:
             failures += 1
             print("      want {} {}\n      got  {}".format(want, want_cmd or "", detail))
-    print("\n{} / {} passed".format(len(CASES) - failures, len(CASES)))
+    queue = queue_cases(root)
+    for label, want, needle, (got, detail) in queue:
+        ok = got == want and needle in str(detail or "")
+        print("{}  {:<7} queue: {}".format("ok  " if ok else "FAIL", got, label))
+        if not ok:
+            failures += 1
+            print("      want {} containing {!r}\n      got  {}".format(want, needle, detail))
+    total = len(CASES) + len(queue)
+    print("\n{} / {} passed".format(total - failures, total))
     sys.exit(1 if failures else 0)
 
 

@@ -28,12 +28,19 @@ Deny when a Bash command launches pytest AND any of:
     place (`PYTEST_ADDOPTS`, `make -C <dir> pytest`).
 
 Deny, too, when a run is in scope but would stack on another one:
-  - another pytest process is alive on this machine (this session, a parallel
-    subagent, or another session) -- the message names its PID and cwd;
-  - the call asks for `run_in_background`.
+  - the call asks for `run_in_background`;
+  - another pytest is still alive after the caller has waited its turn (below).
 Per-command caps cannot see these, and they are what exhausted a 36 GB machine:
 four in-scope runs overlapped, one of them a run the Bash tool had moved to the
 background at its 2-minute timeout and the agent then relaunched on top.
+
+Queue, instead of deny, while another pytest is alive (this session, a parallel
+subagent, or another session): the hook takes a FIFO ticket under QUEUE_DIR and
+blocks until its ticket is first, no pytest is alive, and no run was let through
+in the last GRANT_GRACE_S seconds -- then lets the run through. Only after
+MAX_WAIT_S does it deny, naming what still holds the slot. Denying at once made
+callers park on one PID and never resume: by the time that PID exited another
+session held the slot, and nothing retried.
 
 Rewrite, instead of deny, when the only problem is the worker count or timeout:
   - `-n` / `--numprocesses` above the cap, `auto`, or `logical` -> `-n <cap>`
@@ -55,12 +62,14 @@ Runs under /usr/bin/python3 (macOS system Python 3.9): keep 3.9-compatible
 """
 from __future__ import annotations
 
+import fcntl
 import json
 import os
 import re
 import shlex
 import subprocess
 import sys
+import time
 
 # A run may cover at most this many test files, and use at most this many xdist
 # workers. Hardcoded (single-user tooling, no env override).
@@ -70,6 +79,17 @@ MAX_INTEGRATION_WORKERS = 1
 # The Bash tool's maximum. Below it, a slow run hits the timeout and is moved to the
 # background, where it keeps running while the agent relaunches it.
 MIN_TIMEOUT_MS = 600000
+
+# The pytest queue. MAX_WAIT_S stays under the hook's 600 s timeout in
+# ~/.claude/settings.json, so the hook denies before Claude Code kills it.
+# GRANT_GRACE_S covers the gap between letting a run through and its pytest
+# process appearing in the process table. The MT_TEST_SCOPE_GATE_* overrides
+# exist for the probe, which can't wait minutes.
+QUEUE_DIR = os.environ.get("MT_TEST_SCOPE_GATE_QUEUE") or os.path.expanduser(
+    "~/.claude/tmp/pytest-gate")
+MAX_WAIT_S = float(os.environ.get("MT_TEST_SCOPE_GATE_WAIT_S", "540"))
+POLL_S = float(os.environ.get("MT_TEST_SCOPE_GATE_POLL_S", "5"))
+GRANT_GRACE_S = float(os.environ.get("MT_TEST_SCOPE_GATE_GRACE_S", "15"))
 
 MAKE_PYTEST = "uv run pytest -n {n} --dist loadscope --record-mode=none --exitfirst"
 RUN = MAKE_PYTEST.format(n=MAX_WORKERS)
@@ -378,7 +398,15 @@ def _problems(command, cwd):
 
 
 def _process_table():
-    """`pid ppid command` lines for every process; MT_TEST_SCOPE_GATE_PS stands in for the probe."""
+    """`pid ppid command` lines for every process.
+
+    For the probe, MT_TEST_SCOPE_GATE_PS stands in for the table, and
+    MT_TEST_SCOPE_GATE_PS_FILE names a file re-read on every poll.
+    """
+    fake_file = os.environ.get("MT_TEST_SCOPE_GATE_PS_FILE")
+    if fake_file is not None:
+        with open(fake_file) as handle:
+            return handle.read()
     fake = os.environ.get("MT_TEST_SCOPE_GATE_PS")
     if fake is not None:
         return fake
@@ -392,7 +420,8 @@ def _process_table():
 
 
 def _cwd_of(pid):
-    if os.environ.get("MT_TEST_SCOPE_GATE_PS") is not None:
+    if (os.environ.get("MT_TEST_SCOPE_GATE_PS") is not None
+            or os.environ.get("MT_TEST_SCOPE_GATE_PS_FILE") is not None):
         return "?"
     try:
         out = subprocess.run(["lsof", "-a", "-p", pid, "-d", "cwd", "-Fn"],
@@ -425,25 +454,94 @@ def _running_pytests():
     return [(pid, _cwd_of(pid), procs[pid][1]) for pid in sorted(roots, key=int)]
 
 
-def _concurrent_message(running):
-    listed = "\n".join(
-        "  PID {pid} (cwd {cwd}): {cmd}".format(pid=pid, cwd=cwd, cmd=cmd[:160])
-        for pid, cwd, cmd in running
-    )
+def _alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        # Legit business flow: the process exists but belongs to another user;
+        # it is alive, which is all the queue asks.
+        return True
+    return True
+
+
+def _tickets():
+    """Live queue tickets, oldest first; a ticket whose waiting hook died is removed."""
+    live = []
+    for name in sorted(os.listdir(QUEUE_DIR)):
+        if not name.endswith(".ticket"):
+            continue
+        pid = name[:-len(".ticket")].rsplit("-", 1)[-1]
+        if pid.isdigit() and _alive(int(pid)):
+            live.append(name)
+        else:
+            # Legit business flow: a hook killed mid-wait (its timeout, a cancelled
+            # tool call) leaves its ticket behind; it no longer waits, so it must not
+            # hold the queue.
+            try:
+                os.remove(os.path.join(QUEUE_DIR, name))
+            except FileNotFoundError:
+                pass  # Legit business flow: another waiter reaped it first.
+    return live
+
+
+def _wait_turn():
+    """Block until this run may start. Returns (seconds waited, holders): holders is
+    None when the run may start, else the lines naming what still held the slot when
+    MAX_WAIT_S ran out."""
+    os.makedirs(QUEUE_DIR, exist_ok=True)
+    mine = "{:020d}-{}.ticket".format(time.time_ns(), os.getpid())
+    ticket = os.path.join(QUEUE_DIR, mine)
+    grant = os.path.join(QUEUE_DIR, "grant")
+    open(ticket, "w").close()
+    start = time.monotonic()
+    try:
+        while True:
+            with open(os.path.join(QUEUE_DIR, "lock"), "w") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+                ahead = _tickets()
+                ahead = ahead[:ahead.index(mine)] if mine in ahead else ahead
+                running = _running_pytests()
+                try:
+                    since_grant = time.time() - os.path.getmtime(grant)
+                except FileNotFoundError:
+                    since_grant = None
+                fresh = since_grant is not None and since_grant < GRANT_GRACE_S
+                if not ahead and not running and not fresh:
+                    open(grant, "w").close()
+                    return time.monotonic() - start, None
+            waited = time.monotonic() - start
+            if waited >= MAX_WAIT_S:
+                holders = [
+                    "  PID {pid} (cwd {cwd}): {cmd}".format(pid=pid, cwd=cwd, cmd=cmd[:160])
+                    for pid, cwd, cmd in running
+                ]
+                if fresh:
+                    holders.append("  a run let through {:.0f}s ago that has not started "
+                                   "yet".format(since_grant))
+                if ahead:
+                    holders.append("  {} caller(s) queued ahead of this one".format(len(ahead)))
+                return waited, holders
+            time.sleep(POLL_S)
+    finally:
+        os.remove(ticket)
+
+
+def _concurrent_message(holders, waited):
     return (
-        "Test-scope gate: blocked -- another pytest run is still alive:\n{listed}\n"
+        "Test-scope gate: blocked -- waited {waited:.0f}s in the pytest queue and the "
+        "slot is still held:\n{listed}\n"
         "One pytest at a time on this machine: every run holds the app per worker, and "
         "overlapping runs (this session, a parallel subagent, another session) exhausted "
         "RAM + swap on 2026-10-12 although none broke a per-command cap.\n"
         "\n"
-        "Wait for it to finish. A run the Bash tool moved to the background is still "
-        "running: read its output instead of relaunching it. If it is yours and stale, "
-        "stop it. To wait in a loop, match the interpreter with a pattern that cannot "
-        "match the loop's own command line, e.g. `pgrep -f '[p]ython.*pytest'` -- a "
-        "bare `pgrep -f pytest` matches its own shell and never exits.\n"
-        "If you are an implementer subagent, report the collision instead of waiting it out.\n"
+        "Re-run the same command: it rejoins the queue and waits again. A run the Bash "
+        "tool moved to the background is still running: read its output instead of "
+        "relaunching it; if it is yours and stale, stop it. If a second attempt is also "
+        "denied, report blocked with the holders above -- do not stop silently.\n"
         "(A literal MT_TEST_SCOPE_GATE=0 prefix bypasses the gate.)"
-    ).format(listed=listed)
+    ).format(waited=waited, listed="\n".join(holders))
 
 
 BACKGROUND_MESSAGE = (
@@ -499,11 +597,14 @@ def main():
         _allow()
     if tool_input.get("run_in_background"):
         _deny(BACKGROUND_MESSAGE)
-    running = _running_pytests()
-    if running:
-        _deny(_concurrent_message(running))
+    waited, holders = _wait_turn()
+    if holders is not None:
+        _deny(_concurrent_message(holders, waited))
 
     new_input, context = dict(tool_input), []
+    if waited >= 1:
+        context.append("Test-scope gate queued this run {:.0f}s behind another pytest; "
+                       "it is now the only one running.".format(waited))
     if workers:
         new = _rewrite(command, cap)
         try:
