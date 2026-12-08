@@ -31,7 +31,7 @@ of a design or flow), `author-knowledge-base` (the cross-session knowledge base)
 Postgres), `snowflake` (reporting warehouse),
 `langfuse-traces` (analyze LLM traces — latency, throughput, tokens),
 `posthog` (read the right PostHog project — DEV vs PROD — and a flag's real evaluation),
-`handoff-session` (a living handoff that survives `/compact`, or park a session and resume it later),
+`handoff-session` (park a session and resume it cold later), `manual-compact` (checkpoint a running session so it survives `/compact`),
 `merged-prs-digest` (post my PRs merged in the last 24h to my Slack channel),
 `vendor-api-research` (what a vendor's API can really do — OAuth metadata, CLIs, plan gating —
 each claim probed and labelled verified / doc-only / inferred),
