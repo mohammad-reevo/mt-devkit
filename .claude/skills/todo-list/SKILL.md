@@ -28,6 +28,9 @@ under each slice's PR.
   `- decision: <question> — recommended: <option>`. Its sources: an open gate question, a review
   finding that contradicts the plan, a `Pending:` plan line. GitHub can't show it, so the re-check
   never clears it — it goes when I answer.
+- **Handoff or backlog takes it off the list.** When I call an item handoff, backlog, deferred,
+  or parked, delete it from the file — not Completed, not Todo, and the re-check doesn't bring
+  it back from its still-open PR. Its home is now the handoff or backlog, not this session.
 - **Answer from the file.** On "what's left", read it — then re-check it, below — rather than
   re-deriving the list from the conversation or a compaction summary.
 
