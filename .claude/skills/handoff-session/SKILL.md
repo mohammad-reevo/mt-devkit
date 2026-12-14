@@ -1,6 +1,6 @@
 ---
 name: handoff-session
-description: Write a session's working state into the knowledge base as one rich, disposable handoff — `knowledge-base/projects/<project>/handoff.md` — so nothing is lost if the session, its worktree, or `~/.claude/tmp` goes away. It retains a LOT — the question, every id / link / query / verified fact with its source, decisions with their reasons, mid-session corrections, file:line touchpoints, the rules I set (verbatim), progress, every ticket and PR (merged and closed too) with its branch, head SHA and reopen recipe, the environment and its restart recipe, loose ends, what's blocked on me, and the ordered next steps — and folds in the session's scope, plan and scratch files. Every state is dated, and resume re-checks all of it live before acting. Its default, `defer`, parks the session so a fresh one can pick it up later cold, then closes it out — branches pushed, open PRs closed (branches kept, reopen recipe recorded), `/done cancel`; `list` shows handoffs, `resume <fuzzy>` reads one back in and picks up at its next step. Not a pre-`/compact` checkpoint for a session that keeps running (that's `manual-compact`), and not a tooling chore (that's `claude-task`). Triggers on "write a handoff", "handoff this session", "defer this session", "park this", "save this session for later", "resume the <x> session", "/handoff-session".
+description: Write a session's working state into the knowledge base as one rich, disposable handoff — `knowledge-base/projects/<project>/handoff.md` — so nothing is lost if the session, its worktree, or `~/.claude/tmp` goes away. It retains a LOT — the question, every id / link / query / verified fact with its source, decisions with their reasons, mid-session corrections, file:line touchpoints, the rules I set (verbatim), progress, every ticket and PR (merged and closed too) with its branch, head SHA and reopen recipe, the environment and its restart recipe, loose ends, what's blocked on me, and the ordered next steps — and folds in the session's scope, plan and scratch files. Every state is dated, and resume re-checks all of it live before acting. Its default, `defer`, parks the session so a fresh one can pick it up later cold, then closes it out — branches pushed, open PRs closed (branches kept, reopen recipe recorded), its started Linear tickets moved back to Todo, `/done cancel`; `list` shows handoffs, `resume <fuzzy>` reads one back in and picks up at its next step. Not a pre-`/compact` checkpoint for a session that keeps running (that's `manual-compact`), and not a tooling chore (that's `claude-task`). Triggers on "write a handoff", "handoff this session", "defer this session", "park this", "save this session for later", "resume the <x> session", "/handoff-session".
 ---
 
 # handoff-session — park a session, and resume it cold later
@@ -181,12 +181,20 @@ nothing it held — worktrees, local branches, specs, scratch, claimed tasks —
    reviews, and reads as live work in every todo list and review queue. **Leave a PR in the merge
    queue open** — it's landing — and say so. Then set each row of **Tickets and PRs** to
    `closed for parking`, with its branch, head SHA, and `gh pr reopen <n>`.
-4. **Run `/done cancel`** (the `done` skill) on those worktrees. Cancel, not the gate: parking
+4. **Move the session's Linear tickets back to Todo.** A parked ticket left In Progress tells the
+   board someone is working on it. For each ticket row in **Tickets and PRs** that is in a started
+   state and assigned to me: look up the team's Todo status with `list_issue_statuses` (never
+   hardcode it), set it with `save_issue` (`id` + `state`), and add a one-line `save_comment`:
+   "Parked — handoff: knowledge-base/projects/<project>/handoff.md." Set the row's state to
+   `moved to Todo for parking (was <prior status>)`. Leave Done / Canceled tickets and tickets
+   assigned to someone else as they are, and name them in the report.
+5. **Run `/done cancel`** (the `done` skill) on those worktrees. Cancel, not the gate: parking
    isn't landing. It releases the session's claimed tasks rather than draining them, and leaves
    PRs and remote branches alone.
-5. **Report** the path, the one-line resume command (`/handoff-session resume <project>`), a
-   two-line summary of where it stopped, the PRs closed (and any left open), and what `/done`
-   tore down (or left standing). Don't paste the file back.
+6. **Report** the path, the one-line resume command (`/handoff-session resume <project>`), a
+   two-line summary of where it stopped, the PRs closed (and any left open), the tickets moved
+   to Todo (and any left as they were), and what `/done` tore down (or left standing). Don't
+   paste the file back.
 
 ---
 
@@ -220,7 +228,8 @@ step. None → say so.
    (an approach that's now obsolete, a conflict to merge, a ticket someone else picked up). A
    deferred session's worktree was torn down at § Defer: to build on, `worktree create` one,
    `git switch` each repo to the branch **Environment** names, and `gh pr reopen` a PR closed for
-   parking — then update-branch.
+   parking — then update-branch. When work on a ticket that § Defer moved to Todo actually
+   restarts, set it back to In Progress (`save_issue`), unless someone else has picked it up.
 4. Adopt the file's **Style** line and its **User-set rules**, then open with a short recap:
    where it stopped, what changed since, and the first Next step as a question or proposal. Then
    continue normally. Before a `/compact` it uses `manual-compact`; parking it again refreshes
