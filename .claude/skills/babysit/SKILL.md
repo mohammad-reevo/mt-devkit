@@ -1,6 +1,6 @@
 ---
 name: babysit
-description: Watch CI checks + PR review threads for the current worktree's PR(s) — or, given a project name, every slice PR in that project's index — in a poll loop, paced to a ~25-minute CI run (~10-minute polls, so review comments are still picked up promptly), and exits by announcing "ready for your review" with the PR link once required checks are green and every thread is resolved — or "not approvable yet" when a review gate CI doesn't show (the builder agent's no-approval decision, a failed PR-description validation, which it rewrites itself unless the section waits on my screenshots) is still unmet. Auto-starts as the funnel tail right after verify opens the PR; standalone it runs on my explicit invoke. Reports failing checks (trimmed logs) and runs update-branch on a conflicted or stale branch; reruns a genuinely-flaky failure once, and goes loud + stops once the same check has failed across two pushes. Unresolved review threads are handed straight to address-comments, which carries its own gate. Use --watch-only for a single-shot check. Triggers on "/babysit", "babysit the PR", "watch CI".
+description: Watch CI checks + PR review threads for the current worktree's PR(s) — or, given a project name, every slice PR in that project's index — in a poll loop, paced to a ~25-minute CI run (~10-minute polls, so review comments are still picked up promptly), and exits by announcing "ready for your review" with the PR link once required checks are green and every thread is resolved — or "not approvable yet" when a review gate CI doesn't show (the builder agent's no-approval decision, a failed PR-description validation, which it rewrites itself unless the section waits on my screenshots) is still unmet. Auto-starts as the funnel tail right after verify opens the PR; standalone it runs on my explicit invoke. Reports failing checks (trimmed logs) and runs update-branch on a conflicted or stale branch; reruns a genuinely-flaky failure once and an infrastructure failure (rate limit, status post, lost runner) without asking, and goes loud + stops once the same check has failed across two pushes. Unresolved review threads are handed straight to address-comments, which carries its own gate. Use --watch-only for a single-shot check. Triggers on "/babysit", "babysit the PR", "watch CI".
 argument-hint: [<project>] [--watch-only]
 allowed-tools:
   - Bash
@@ -181,6 +181,22 @@ you changed) **and** this `headSha` hasn't been rerun yet → `gh run rerun <run
 **once**. If it fails again, or the failing paths overlap your diff → report it as actionable.
 Track rerun state per `headSha` (a new push resets it).
 
+**An infrastructure failure — rerun it, never ask.** When the failed log shows the job died on
+infrastructure rather than code, babysit owns the rerun, the way it owns a failed description.
+The signatures:
+- `API rate limit exceeded for installation`: the CI GitHub App's org-wide limit.
+- A status-post step failing after the job computed a success verdict, e.g. "Report test
+  results" logging `Posting All Tests Passed=success failed`.
+- A lost runner, or a job cancelled by infrastructure ("The runner has received a shutdown
+  signal", "lost communication with the server").
+
+`gh run rerun <run-id> --failed`. For a rate limit, wait first: the installation limit is
+hourly, so an immediate rerun hits the same wall. Schedule the rerun on a 3600s
+`ScheduleWakeup` and say so. Infra reruns don't use the flaky rerun's one-shot budget, and like
+every rerun they aren't attempts. Ceiling: after **3** infra reruns on one `headSha`, stop
+rerunning and report it as an outage. A failure that matches no signature, or whose log also
+shows a test or build error, is not infrastructure.
+
 **Base-inherited red — not this PR's to fix.** On a PR whose base is not `main` (stacked on
 a slice, a long-lived split base), a failing required check is **base-inherited** when its failing
 paths don't overlap the PR's diff (`git diff origin/<base>...HEAD --name-only`) **and** its cause
@@ -308,7 +324,9 @@ past (~40 min+), and even then as an observation, not a failure.
   interval is there to catch review comments, not to hover over the run.
 - **All threads, not a filtered list.** Outdated counts as open (`github.md`).
 - **Flaky rerun is one-shot per headSha,** and only when the failure doesn't overlap your diff.
-  After that, report it — never rerun endlessly to force green.
+  After that, report it — never rerun endlessly to force green. An infrastructure failure (rate
+  limit, status post, lost runner) is rerun without asking, outside that budget, up to 3 times
+  per headSha.
 - **A missing CI run is a symptom, not a state.** Check `mergeStateStatus` before calling it
   "too early" — a conflicted PR never gets a run, so the 120s wait would loop forever.
 - **Two failed pushes on the same check ends the loop.** Go loud and hand back; don't keep
