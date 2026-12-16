@@ -39,6 +39,13 @@ project.
   escalations, and cross-slice questions too (a contract change, a brief decision you'd have to
   break). Never send a question to the orchestrator. <Hackathon: agentic — take the recommended
   option, record the Assumption, and report it.>
+<- Agent-led (replaces the bullet above): **you decide.** Every gate and question — scope's open
+  questions, the plan go, a breakdown change, a brief decision the code proves wrong — is yours:
+  take the best option and record `Assumption: …`. One that changes the breakdown or a contract
+  another slice consumes → message the orchestrator `decided <slug> <what>` and carry on; a
+  cross-slice ownership question you can't settle → `need <slug> <concept>`, and the orchestrator
+  settles it. Ask Mohammad **only** for an outward-facing action, access only he has, a write to a
+  shared tool or vendor account (an orchestrator "decided" never stands in for his go), or a merge.>
 - **Ask every question inline, never with `AskUserQuestion` or any picker** — numbered questions,
   each with its options (one line each) and your recommendation, then end the turn and wait. The
   orchestrator can't see the question UI; plain text it can quote back to Mohammad.
@@ -62,7 +69,10 @@ project.
 2. **Message the orchestrator whenever you need its instruction or action**, and **never halt
    silently**: if you stop for any reason other than waiting on Mohammad's answer in this session,
    message it why and what you need. An idle session with no message is a bug — the orchestrator
-   sees only `idle`.
+   sees only `idle`. Before ending a turn that isn't a babysit poll, ask whether the orchestrator
+   knows why you stopped; if not, message it.
+3. **Resumed after a restart?** Reread this protocol and your brief before acting — a resumed
+   session starts without its earlier context.
 
 The orchestrator reads your state itself every turn — your scope / plan / handoff files, your PR,
 whether you're busy or waiting on Mohammad — so don't report phases (scoped, planned, go,
@@ -71,6 +81,14 @@ verified, ready). Message `<orchestrator name>` with `SendMessage` (load it via 
 for an orchestrator action you can't proceed without (a spawn). Never a question:
 
 - `PR open <slug> <url>` — once, so the PR lands in the index.
+- `asking <slug> <one line>` — whenever you stop to wait on Mohammad, so the orchestrator can point
+  him at you.
+- `stuck <slug> <why>` — you can't proceed and it isn't a question for Mohammad (tooling broken, a
+  dependency missing, the same CI failure across two pushes).
+- `updated <slug> <sha>` — you merged your base's new commits in (a cascade the orchestrator is
+  passing up a stack); the PRs above you wait on this.
+<- Agent-led: `green <slug>` — once, the first time every required check passes; the next PR in
+  your chain starts on it. A red the brief names as inherited and expected doesn't count.>
 - `merged <slug>` / `queued <slug>` — your PR merged, or entered main's merge queue.
   <Hackathon: `verified <slug>` instead — the orchestrator merges on it; then wait for it.>
 - `done <letter>` — `/done` finished on your worktrees (§ Standing authorization below); name
@@ -78,7 +96,8 @@ for an orchestrator action you can't proceed without (a spawn). Never a question
 
 ## Handoff
 When the orchestrator says your PR is past needing you (merged, or in main's merge
-queue), write `~/.claude/tmp/<project>/<letter>-handoff.md` — what shipped, the contracts you
+queue), write `~/.claude/tmp/<project>/<letter>-<slug>-handoff.md` — the slug keeps two sessions of
+one letter from overwriting each other's — what shipped, the contracts you
 settled, anything left for the next PR — and report `handoff <letter>`. The orchestrator stops
 you and starts the next PR in a fresh session from your brief + handoff.
 

@@ -1,6 +1,6 @@
 ---
 name: orchestrate-session
-description: Run a multi-PR project from one top-level session that holds only the project's context, while each PR runs in its own background Claude Code sub-session. The orchestrator frames the project, settles the design with me one decision at a time, presents a PR breakdown (hard/soft dependencies, which session builds which PRs) for approval, stacks a PR on the PR it depends on (unrelated PRs go straight to main), spawns one sub-session per PR running `workflow`, each creating its own worktree, and re-checks every session's live state each turn (`session_status.py`: agent state, PR, checks, threads, merge queue, spec files) instead of reading their work; sessions run through babysit on their own and message it whenever they need its instruction or action — never halting silently. Sub-sessions ask me every question directly, cross-slice ones included, and message the orchestrator only with status it acts on (PR open, merged / queued, handoff, done); the orchestrator tells me which session needs me and why. More PRs run concurrently, and no session carries the whole project in its context. A `summary` mode renders where every session stands. A hackathon (§ Hackathon) skips the planning phase and adds an orchestrator-owned base it merges into. Triggers on "orchestrate this project", "run this across sessions", "spin up sub-sessions for", "orchestrate-session summary", "/orchestrate-session", "/orchestrate-session summary".
+description: Run a multi-PR project from one top-level session that holds only the project's context, while each PR runs in its own background Claude Code sub-session. The orchestrator frames the project, settles the design with me one decision at a time, presents a PR breakdown (hard/soft dependencies, which session builds which PRs) for approval, stacks a PR on the PR it depends on (unrelated PRs go straight to main), spawns one sub-session per PR running `workflow`, each creating its own worktree, and re-checks every session's live state each turn (`session_status.py`: agent state, PR, checks, threads, merge queue, spec files) instead of reading their work; sessions run through babysit on their own and message it whenever they need its instruction or action — never halting silently. Sub-sessions ask me every question directly, cross-slice ones included, and message the orchestrator only with status it acts on (PR open, merged / queued, handoff, done); the orchestrator tells me which session needs me and why. More PRs run concurrently, and no session carries the whole project in its context. A `summary` mode renders where every session stands. A hackathon (§ Hackathon) skips the planning phase and adds an orchestrator-owned base it merges into; an agent-led project (§ Agent-led, handed over by vibecode-project) skips it too and lets sessions decide for themselves. Triggers on "orchestrate this project", "run this across sessions", "spin up sub-sessions for", "orchestrate-session summary", "/orchestrate-session", "/orchestrate-session summary".
 ---
 
 # orchestrate-session — one session holds the project, sub-sessions do the work
@@ -79,7 +79,9 @@ ticket id is a name I'd have to look up. So:
 
 ## 2. Plan
 
-Skipped in a hackathon — `hackathon` execute's idea page is the plan (§ Hackathon).
+Skipped in a hackathon — `hackathon` execute's idea page is the plan (§ Hackathon) — and in an
+agent-led project, where `vibecode-project` settled the design and breakdown before handing over
+(§ Agent-led).
 
 1. **Settle the design with me**, one question at a time (`discussion-turns.md`). Each answer
    lands in the brief's Decisions as it is given; a question that stays open goes to Open, and the
@@ -93,7 +95,9 @@ Skipped in a hackathon — `hackathon` execute's idea page is the plan (§ Hacka
      merges its branch in and bases its PR on it (§ 2 Base per PR).
      **Check before presenting:** no open PR may carry another open PR's commits unless it is
      stacked on that PR (its base is that PR's branch), or its diff stops being reviewable alone
-     and an approval on it lands the other PR unreviewed.
+     and an approval on it lands the other PR unreviewed. **And** anything two sibling stacks both
+     need sits in their common base — check what each slice's shared *constructors* require, not
+     only what it reads; a stack can't take code from its sibling.
    - **Sessions** — letter · the PRs it builds, in order · why they're grouped. A session builds
      **one PR at a time**, and a letter holds more than one PR **only for a hard-dep chain** —
      each PR on a fresh session (§ 5 Replace) in a fresh worktree. A soft dep never puts two PRs
@@ -115,6 +119,13 @@ PR's branch, and a chain is a stack — the bottom PR on main, each next on the 
 below merges on its own, the session makes sure its PR now targets `main` (`gh pr edit <n> --base
 main` if GitHub didn't retarget it) and runs update-branch itself (`git-merge.md`, the
 parent-merged case) — no orchestrator call.
+
+**Native stacks are one line, and start at main.** A PR belongs to one native stack, so a tree
+(two stacks off a shared base) gets one native stack for its first line only; the other stays
+linked by base branches. `gh stack link` on PRs whose bottom targets a feature branch retargets
+that bottom PR to `main` — its diff balloons — and GitHub then refuses base edits while it is
+stacked (undo: `gh stack unstack <n>`, then `gh pr edit --base`). Link a branch stack only once its
+bottom PR genuinely targets `main`, i.e. after the shared base has merged.
 
 Hackathons also have a base (§ Hackathon). One split is forced by CI: salestech-be fails any PR
 that mixes `db/changelog/changes/*.sql` with code, so a **migration** is its own slice, on `main`
@@ -196,6 +207,21 @@ question it is asking me. Update the index from it, then act on what changed —
 queued PR, a session now waiting on me. Never read a session's conversation beyond that quoted
 message to find out.
 
+**Verify a merge on `origin/main` before acting on it** — `git fetch origin main && git log
+origin/main --oneline | grep '#<n>'`. `gh` output can be stale or misread (a stack's upper PRs
+showing "merged" with their old feature-branch base); raising an alarm off it sends sessions
+chasing a problem that doesn't exist.
+
+**Heartbeat.** The orchestrator only runs when woken, so a crashed or wedged session goes unseen
+between messages. After the first spawn, schedule a pull with `CronCreate`: every 10 minutes while
+sessions are building, hourly once everything waits on my reviews; delete it once every session is
+wrapped up. A heartbeat that finds nothing changed says so in one line.
+
+**A wedged session.** Plan all `[x]`, no PR, still busy 30 minutes later → ask it what it is on
+(a crashed subagent once left a duplicate `git commit` whose pre-commit hooks contended for two
+hours). GitHub timing out repeatedly from this machine is a network problem, not the project's —
+say so once.
+
 **Every question is mine, in the sub-session.** Each sub-session runs `workflow`'s assistant
 mode and asks me directly — its gates (scope's open questions, the plan go, implement
 escalations) and cross-slice questions alike, such as a contract change or a brief decision it
@@ -220,6 +246,10 @@ on and can't see in an artifact — no scoped / planned / go / verified / ready.
 - **`done`** → the wrap-up's idle wait (below).
 - **`need <what>`** — an orchestrator action it can't proceed without (a spawn) →
   act on it. Never a question: those go to me, in the session.
+- **`asking <one line>`** → it is waiting on me; point me at it (§ Summary block).
+- **`stuck <why>`** → unblock it if the orchestrator can (a missing base, a cascade not yet
+  passed up); otherwise bring it to me.
+- **`updated <sha>`** → a cascade step landed; message the next PR up the stack to merge it.
 - **A pushed dependency** → spawn sessions whose hard deps are now met, stacked on it (§ 2 Base
   per PR). A soft dep needs nothing: its session stacks on the pushed PR itself, and a conflict
   from an update-branch is the session's to resolve — no orchestrator call.
@@ -230,6 +260,15 @@ on and can't see in an artifact — no scoped / planned / go / verified / ready.
   merges and pushes.
 - **A session `idle` but not `blocked`, with work left and no message** → a silent halt, which the
   protocol forbids. Ask it what it is waiting on.
+- **A session I resumed** (after a sleep or restart) → it has lost its earlier context. Send it a
+  short re-orientation: reread the protocol and its brief, where its PR stands, what it does next.
+
+**Cascades — main, or a squash-merged base, moving up a stack.** When the bottom of a stack has to
+take main (a conflict, a merged dependency) or a base PR squash-merged, the change moves up **one
+PR at a time, bottom first**: tell the bottom session to merge, and on each `updated <sha>` tell
+the next one up. A squash-merged base is merged with `.claude/skills/babysit/stack_squash.py
+remerge <the base's final head>`; every message carries the known traps (the AH overlay's
+skip-worktree recipe, regenerate `openapi.json` rather than pick a side).
 
 **Idle notices only while waiting on a swap or a wrap-up** — after asking a session to hand off or
 to `/done`, subscribe once (`SendMessage({to: "<name>", message: "", notify_when_idle: true})`)
@@ -237,7 +276,7 @@ so its stop is clean. No standing subscriptions: every notice is a turn of noise
 
 **Replace — one PR per session.** Once a session's PR no longer needs its context — **merged**,
 or **in the merge queue** for a PR into main —
-tell it to hand off. It writes `~/.claude/tmp/<project>/<letter>-handoff.md` (what shipped, the
+tell it to hand off. It writes `~/.claude/tmp/<project>/<letter>-<slug>-handoff.md` (what shipped, the
 contracts it settled, what's left for the next PR) and reports `handoff`. If its letter has a next
 PR: wrap it up (below), then spawn a fresh session under the **same letter**, named for its next
 PR, with the brief and the handoff, in a new scratch dir (§ 4); it creates its own worktree for the next PR — never the
@@ -288,6 +327,33 @@ I answer each session in its own session.
 Once every PR is merged or in main's merge queue, show the index table — each PR, or each stack,
 lands on its own, and there is nothing more to open. Every session has been wrapped up as its PR
 merged or queued (§ 5), so nothing is left running; the orchestrator's own `/done` is mine to call.
+
+## Agent-led
+
+When the project brief and the index carry `> Agent-led: vibecode-project` (set by
+`vibecode-project`), the agent holds the helm and I review the design once and the PRs. What
+changes:
+
+- **§ 2 is skipped** — the design and breakdown were settled and approved in `vibecode-project`;
+  the brief records them. § 1's names still apply.
+- **Sessions decide.** Every sub-session runs `workflow agentic` and the protocol's Agent-led
+  bullet replaces "Every question is Mohammad's": scope and plan questions, breakdown changes and
+  broken brief decisions are the session's call, reported as `decided` when another slice is
+  affected. **The orchestrator settles cross-slice questions** (`need <concept>`) and records each
+  in the brief. I'm asked only for an outward-facing action, access only I have, a write to a
+  shared tool or vendor account, or a merge — and the orchestrator never "approves" one of those
+  on my behalf.
+- **Pacing is pushed + green, not merged.** The next PR in a chain starts in a fresh session as
+  soon as the one below reports `green`, so each stack is open for review end to end. The finished
+  session keeps babysitting its PR; sessions only babysitting don't count toward the cap of 3.
+  A red check the brief names as inherited and expected (e.g. a frontend type check waiting on an
+  FE PR) doesn't block `green`.
+- **The heartbeat (§ 5) is on from the first spawn.**
+- **Wrap up after merged, not queued.** A queued stack can drop a layer; its session stays until
+  `origin/main` shows the PR (§ 5 Verify).
+- **Keep notes for the next run.** Every decision, correction and gotcha goes to
+  `~/.claude/tmp/<project>/workflow-notes.md` as it happens — the material for improving
+  `vibecode-project`.
 
 ## Hackathon
 

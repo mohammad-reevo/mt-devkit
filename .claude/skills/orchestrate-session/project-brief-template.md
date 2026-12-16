@@ -3,6 +3,7 @@
 > Orchestrator: [Orchestrator] <title> (mt-devkit root). Tickets: <IDs>. Linear: <project, milestone>.
 > Name: <project name — the short phrase every session name starts with, never a ticket id>.
 <> Hackathon: <idea page URL>>
+<> Agent-led: vibecode-project — design: knowledge-base/projects/<project>/design.md>>
 
 ## Goal
 

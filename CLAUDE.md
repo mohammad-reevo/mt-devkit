@@ -40,7 +40,9 @@ each claim probed and labelled verified / doc-only / inferred),
 `hackathon` (ideate innovative ideas into the Notion Hackathon Ideas db, or execute one as a
 throwaway agentic MVP that never reaches main), `orchestrate-session` (one session holds a
 project's context — design and PR breakdown settled with me first — while each PR runs in its own
-background sub-session; `summary` shows which sessions need me),
+background sub-session; `summary` shows which sessions need me), `vibecode-project` (run a
+multi-PR project agent-led — research, spike, one-page design + breakdown I approve once, tickets,
+then orchestrate-session's agent-led build),
 `keep-mergeable` (hold an approved PR merge-ready — conflict-only update-branch, never merges),
 `agent-testing-party` (test a project end to end with me — areas I approve, a reproducible kit in
 the KB, bugs → Linear → fixes → re-test on main),
