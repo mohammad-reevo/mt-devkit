@@ -60,6 +60,10 @@ decision rule; the rule lives here and nowhere else.
   request reviews, and message people.
 - **Agentic covers only my own PR's flow.** `pr-review` of a teammate's PR is never agentic —
   posting there is outward-facing — and a human comment asking to talk still comes to me.
+- **Agentic inside an agent-led project** (`orchestrate-session` § Agent-led): a cross-slice
+  question — a contract change, a broken brief decision — is decided too and reported to the
+  orchestrator as `decided`, not asked of me; a write to a shared tool or vendor account still
+  waits for my go.
 
 ## Status view
 

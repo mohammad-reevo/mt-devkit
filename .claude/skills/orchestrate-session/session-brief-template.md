@@ -1,7 +1,7 @@
 # <project> · session <letter> — brief
 
 Read `~/.claude/tmp/<project>/protocol.md` first, then the project brief it names.
-<Resuming after a handoff: then read `~/.claude/tmp/<project>/<letter>-handoff.md` and start PR <n>.>
+<Resuming after a handoff: then read `~/.claude/tmp/<project>/<letter>-<previous slug>-handoff.md` and start PR <n>.>
 
 You own <one PR | a chain of PRs, built in order, one per session>. Start with PR 1; the
 orchestrator tells you when to hand off.

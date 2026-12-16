@@ -131,8 +131,10 @@ def files_of(project, slug, letter):
     have = [name for name, path in (
         ("scope", os.path.join(SPEC, slug + "-scope.md")),
         ("plan", os.path.join(SPEC, slug + "-plan.md")),
+        ("handoff", os.path.join(TMP, project, "%s-%s-handoff.md" % (letter, slug))),
         ("handoff", os.path.join(TMP, project, "%s-handoff.md" % letter)),
     ) if os.path.isfile(path)]
+    have = list(dict.fromkeys(have))
     return " ".join(have) or "—"
 
 
